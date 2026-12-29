@@ -3,7 +3,7 @@ name = "mcp-ifood"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
-description = "Unofficial, read-only MCP server (stdio) for a personal iFood account"
+description = "Unofficial MCP server (stdio) for a personal iFood account"
 license = "MIT"
 publish = false
 
