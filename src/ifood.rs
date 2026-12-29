@@ -1,5 +1,5 @@
-//! Cliente da API web do iFood. Não é uma API documentada: as rotas e os parâmetros vêm do
-//! projeto AriOliv/ifood-mcp (MIT) e ainda não foram confirmados contra o iFood real.
+//! Cliente da API web do iFood. Não é uma API documentada: as rotas e os corpos vêm de projetos
+//! públicos (lista no README), a maioria com captura de tráfego real. Aqui, só testados com mock.
 
 use std::time::Duration;
 
@@ -19,8 +19,6 @@ const SESSAO: [(&str, &str); 5] = [
     ("x-ifood-session-id", "IFOOD_SESSION_ID"),
     ("x-client-application-key", "IFOOD_CLIENT_KEY"),
 ];
-/// Só as rotas de carrinho levam estes.
-const CARRINHO: [(&str, &str); 2] = [("access_key", "IFOOD_ACCESS_KEY"), ("secret_key", "IFOOD_SECRET_KEY")];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Erro {
@@ -35,6 +33,8 @@ pub enum Erro {
     Status(StatusCode),
     #[error("id {0:?} inválido: use o id exatamente como veio de outra ferramenta")]
     Id(String),
+    #[error("{0}")]
+    Entrada(&'static str),
     #[error("falha de rede no contato com o iFood")]
     Rede(#[from] wreq::Error),
     #[error("resposta ilegível do iFood")]
@@ -48,7 +48,6 @@ pub struct Cliente {
     base: String,
     http: wreq::Client,
     sessao: HeaderMap,
-    carrinho: HeaderMap,
 }
 
 impl Cliente {
@@ -63,7 +62,7 @@ impl Cliente {
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()?;
-        Ok(Self { base: base.to_string(), http, sessao, carrinho: cabecalhos(&CARRINHO, &env)? })
+        Ok(Self { base: base.to_string(), http, sessao })
     }
 
     pub async fn ler(&self, caminho: &str, query: &[Par]) -> Result<Value, Erro> {
@@ -78,9 +77,6 @@ impl Cliente {
             .headers(self.sessao.clone())
             .header("accept", "application/json")
             .query(&query);
-        if caminho.starts_with("/v1/carts") {
-            pedido = pedido.headers(self.carrinho.clone());
-        }
         if let Some(c) = corpo {
             pedido = pedido.json(c);
         }

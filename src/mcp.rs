@@ -15,8 +15,9 @@ use wreq::Method;
 use crate::ifood::{Cliente, Erro, id};
 
 const INSTRUCOES: &str = "Consulta o iFood e monta carrinho. Comece por enderecos (coordenadas da entrega) e buscar ou inicio; o id do \
-restaurante serve para restaurante, cardapio e avaliacoes. criar_carrinho, definir_entrega e definir_pagamento mudam o carrinho: use só \
-quando o usuário pedir. Este servidor não fecha pedido; o usuário conclui no app ou no site.";
+restaurante serve para restaurante, cardapio e avaliacoes. Em mercado, use catalogo_do_mercado e buscar_no_mercado. criar_carrinho, \
+adicionar_itens, alterar_item, aplicar_cupom, definir_entrega, definir_pagamento e cadastrar_endereco mudam a conta: use só quando o \
+usuário pedir. Este servidor não fecha pedido; o usuário conclui no app ou no site.";
 
 const CONSULTA_RESTAURANTE: &str = "query ($merchantId: String!) { \
 merchant(merchantId: $merchantId, required: true) { id name available deliveryTime distance minimumOrderValue priceRange userRating \
@@ -170,18 +171,120 @@ pub struct EntradaBeneficios {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct EntradaMercado {
+    /// id do mercado, vindo de inicio com a vitrine HOME_GROCERIES_V3
+    mercado: String,
+    /// latitude da entrega
+    #[schemars(range(min = -90, max = 90))]
+    latitude: f64,
+    /// longitude da entrega
+    #[schemars(range(min = -180, max = 180))]
+    longitude: f64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EntradaBuscaMercado {
+    /// id do mercado
+    mercado: String,
+    /// produto, ex. "arroz 5kg"
+    termo: String,
+    /// latitude da entrega
+    #[schemars(range(min = -90, max = 90))]
+    latitude: f64,
+    /// longitude da entrega
+    #[schemars(range(min = -180, max = 180))]
+    longitude: f64,
+    /// página, a partir de 0 (padrão 0)
+    pagina: Option<u32>,
+    /// produtos por página (padrão 20, até 50)
+    #[schemars(range(min = 1, max = 50))]
+    limite: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EntradaEndereco {
+    rua: String,
+    numero: String,
+    bairro: String,
+    cidade: String,
+    /// sigla, ex. SP
+    estado: String,
+    /// CEP, só números
+    cep: String,
+    complemento: Option<String>,
+    /// ponto de referência
+    referencia: Option<String>,
+    #[schemars(range(min = -90, max = 90))]
+    latitude: f64,
+    #[schemars(range(min = -180, max = 180))]
+    longitude: f64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EntradaCarrinho {
     /// id do restaurante
     restaurante: String,
     /// itens do carrinho
     #[schemars(length(min = 1))]
     itens: Vec<ItemCarrinho>,
-    /// o endereço de entrega, como veio de enderecos
-    endereco: Option<JsonObject>,
-    /// como entregar (padrão do iFood se faltar)
-    entrega: Option<Entrega>,
-    /// dados da conta, como vieram de perfil
-    conta: Option<JsonObject>,
+    /// o endereço de entrega, como veio de enderecos: {id, coordinates, streetName, streetNumber, neighborhood, city, state, zipCode}
+    endereco: JsonObject,
+    /// quem pede, com os dados de perfil: {id, name, email, phone: {countryCode, areaCode, number}}
+    conta: JsonObject,
+    /// DEFAULT (padrão), PRIORITY (rápida) ou TAKEOUT (retirar no local)
+    entrega: Option<Modo>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EntradaSoCarrinho {
+    /// id do carrinho, vindo de criar_carrinho
+    carrinho: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EntradaMaisItens {
+    /// id do carrinho
+    carrinho: String,
+    /// itens a acrescentar
+    #[schemars(length(min = 1))]
+    itens: Vec<ItemCarrinho>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EntradaAlterarItem {
+    /// id do carrinho
+    carrinho: String,
+    /// a linha inteira como deve ficar: o que faltar aqui sai do item
+    item: ItemCarrinho,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EntradaCupom {
+    /// id do carrinho
+    carrinho: String,
+    /// o benefitsToken de beneficios; muda a cada consulta, então consulte logo antes
+    token: String,
+    /// código digitado; informe este ou campanha, nunca os dois
+    codigo: Option<String>,
+    /// campaign.id de um cupom da carteira
+    campanha: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Complemento {
+    /// id da opção, de choices[].garnishItens[] em cardapio
+    id: String,
+    #[serde(rename(serialize = "quantity"))]
+    #[schemars(range(min = 1))]
+    quantidade: u32,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -195,13 +298,12 @@ pub struct ItemCarrinho {
     /// recado para a cozinha
     #[serde(rename(serialize = "observation"), skip_serializing_if = "Option::is_none")]
     observacao: Option<String>,
-    /// complementos escolhidos, no formato de item
-    #[serde(default, rename(serialize = "subItems"), skip_serializing_if = "Vec::is_empty")]
-    complementos: Vec<JsonObject>,
+    /// complementos escolhidos
+    #[serde(default, rename(serialize = "subItems"))]
+    complementos: Vec<Complemento>,
 }
 
-// DEFAULT = padrão, PRIORITY = rápida, TAKEOUT = retirar no local.
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Modo {
     Default,
@@ -209,27 +311,13 @@ pub enum Modo {
     Takeout,
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Entrega {
-    /// DEFAULT (padrão), PRIORITY (rápida) ou TAKEOUT (retirar no local)
-    #[serde(rename(serialize = "id"))]
-    modo: Modo,
-    /// entregar agora (padrão true)
-    #[serde(default = "sim", rename(serialize = "now"))]
-    agora: bool,
-}
-
-fn sim() -> bool {
-    true
-}
-
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EntradaEntrega {
     /// id do carrinho, vindo de criar_carrinho
     carrinho: String,
-    entrega: Entrega,
+    /// DEFAULT (padrão), PRIORITY (rápida) ou TAKEOUT (retirar no local)
+    entrega: Modo,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -237,7 +325,7 @@ pub struct EntradaEntrega {
 pub struct EntradaPagamento {
     /// id do carrinho, vindo de criar_carrinho
     carrinho: String,
-    /// ids de formas_de_pagamento
+    /// ids de paymentMethods em ver_carrinho, ou de formas_de_pagamento
     #[schemars(length(min = 1))]
     formas: Vec<String>,
 }
@@ -273,6 +361,22 @@ fn limite(v: Option<u32>, padrao: u32) -> Option<String> {
 
 fn ifood() -> Option<String> {
     Some("IFOOD".into())
+}
+
+/// O que o cliente declara saber ler, como o site manda. Sem isto a resposta volta vazia.
+fn vitrine() -> Value {
+    json!({
+        "supported-headers": ["OPERATION_HEADER"],
+        "supported-cards": [
+            "MERCHANT_LIST", "MERCHANT_LIST_V2", "FEATURED_MERCHANT_LIST", "MERCHANT_CAROUSEL", "SIMPLE_MERCHANT_CAROUSEL",
+            "MERCHANT_LIST_WITH_ITEMS_CAROUSEL", "CATALOG_ITEM_LIST", "CATALOG_ITEM_LIST_V2", "CATALOG_ITEM_LIST_V3",
+            "CATALOG_ITEM_CAROUSEL", "CATALOG_ITEM_CAROUSEL_V2", "CATALOG_ITEM_CAROUSEL_V3", "NEXT_CONTENT",
+        ],
+        "supported-actions": ["catalog-item", "item-details", "merchant", "page", "card-content", "search", "groceries", "groceries-details"],
+        "supported-filters": [],
+        "feed-feature-name": "",
+        "faster-overrides": "",
+    })
 }
 
 #[tool_router]
@@ -375,21 +479,15 @@ impl Servidor {
         annotations(title = "Buscar no iFood", read_only_hint = true, open_world_hint = true)
     )]
     async fn buscar(&self, Parameters(e): Parameters<EntradaBuscar>) -> Saida {
-        // Sem declarar os cartões que o cliente entende, a busca volta vazia.
-        let corpo = json!({
-            "supported-headers": ["OPERATION_HEADER"],
-            "supported-cards": ["MERCHANT_LIST", "MERCHANT_LIST_V2", "CATALOG_ITEM_LIST", "CATALOG_ITEM_LIST_V2", "CATALOG_ITEM_LIST_V3"],
-            "supported-actions": ["catalog-item", "item-details", "merchant", "search"],
-        });
         let query = [
             ("alias", Some("SEARCH_RESULTS_MERCHANT_TAB_GLOBAL".into())),
-            ("channel", ifood()),
             ("term", Some(e.termo)),
+            ("channel", ifood()),
             ("latitude", texto(Some(e.latitude))),
             ("longitude", texto(Some(e.longitude))),
             ("size", limite(e.limite, 20)),
         ];
-        ok(self.cliente.chamar(Method::POST, "/v2/cardstack/search/results", &query, Some(&corpo)).await?)
+        ok(self.cliente.chamar(Method::POST, "/v2/cardstack/search/results", &query, Some(&vitrine())).await?)
     }
 
     #[tool(
@@ -397,15 +495,15 @@ impl Servidor {
         annotations(title = "Página inicial", read_only_hint = true, open_world_hint = true)
     )]
     async fn inicio(&self, Parameters(e): Parameters<EntradaInicio>) -> Saida {
-        let vitrine = e.vitrine.unwrap_or_else(|| "HOME_MULTICATEGORY".into());
+        let alias = e.vitrine.unwrap_or_else(|| "HOME_MULTICATEGORY".into());
         let query = [
-            ("alias", Some(vitrine)),
+            ("alias", Some(alias)),
             ("channel", ifood()),
             ("latitude", texto(Some(e.latitude))),
             ("longitude", texto(Some(e.longitude))),
             ("size", limite(e.limite, 20)),
         ];
-        ok(self.cliente.ler("/v2/bm/home", &query).await?)
+        ok(self.cliente.chamar(Method::POST, "/v2/bm/home", &query, Some(&vitrine())).await?)
     }
 
     #[tool(
@@ -414,7 +512,7 @@ impl Servidor {
     )]
     async fn pagina(&self, Parameters(e): Parameters<EntradaPagina>) -> Saida {
         let query = [("channel", ifood()), ("latitude", texto(Some(e.latitude))), ("longitude", texto(Some(e.longitude)))];
-        ok(self.cliente.ler(&format!("/v1/bm/page/{}", id(&e.pagina)?), &query).await?)
+        ok(self.cliente.chamar(Method::POST, &format!("/v1/bm/page/{}", id(&e.pagina)?), &query, Some(&vitrine())).await?)
     }
 
     #[tool(
@@ -487,17 +585,15 @@ impl Servidor {
         annotations(title = "Criar carrinho", read_only_hint = false, destructive_hint = false, open_world_hint = true)
     )]
     async fn criar_carrinho(&self, Parameters(e): Parameters<EntradaCarrinho>) -> Saida {
-        let mut corpo = json!({ "merchant": { "id": e.restaurante }, "items": e.itens });
-        if let Some(v) = e.endereco {
-            corpo["address"] = v.into();
-        }
-        if let Some(v) = e.entrega {
-            corpo["delivery"] = json!(v);
-        }
-        if let Some(v) = e.conta {
-            corpo["account"] = v.into();
-        }
-        ok(self.cliente.chamar(Method::POST, "/v1/carts", &[], Some(&corpo)).await?)
+        let corpo = json!({
+            "merchant": { "id": e.restaurante },
+            "address": e.endereco,
+            "items": e.itens,
+            "delivery": { "id": e.entrega.unwrap_or(Modo::Default), "now": true, "deliveryBy": "IFOOD" },
+            "account": e.conta,
+            "source": { "name": "web", "platform": "desktop", "requester": "ifood", "parameters": [{ "name": "version", "value": "9.178.5" }] },
+        });
+        ok(self.cliente.chamar(Method::POST, "/v2/carts", &[], Some(&corpo)).await?)
     }
 
     #[tool(
@@ -511,8 +607,10 @@ impl Servidor {
         )
     )]
     async fn definir_entrega(&self, Parameters(e): Parameters<EntradaEntrega>) -> Saida {
-        let caminho = format!("/v1/carts/{}/deliveryMethod", id(&e.carrinho)?);
-        ok(self.cliente.chamar(Method::PUT, &caminho, &[], Some(&json!(e.entrega))).await?)
+        // "DELIVERY" foi capturado; "TAKEOUT" é dedução.
+        let mode = if e.entrega == Modo::Takeout { "TAKEOUT" } else { "DELIVERY" };
+        let corpo = json!({ "id": e.entrega, "mode": mode, "now": true, "deliveryBy": "IFOOD" });
+        ok(self.cliente.chamar(Method::PUT, &format!("/v2/carts/{}/deliveryMethod", id(&e.carrinho)?), &[], Some(&corpo)).await?)
     }
 
     #[tool(
@@ -526,8 +624,145 @@ impl Servidor {
         )
     )]
     async fn definir_pagamento(&self, Parameters(e): Parameters<EntradaPagamento>) -> Saida {
-        let caminho = format!("/v1/carts/{}/paymentMethod", id(&e.carrinho)?);
-        ok(self.cliente.chamar(Method::PUT, &caminho, &[], Some(&json!(e.formas))).await?)
+        let corpo: Value = e.formas.iter().map(|f| json!({ "id": f })).collect();
+        ok(self.cliente.chamar(Method::PUT, &format!("/v2/carts/{}/paymentMethod", id(&e.carrinho)?), &[], Some(&corpo)).await?)
+    }
+
+    #[tool(
+        description = "O resumo das conversas da conta com lojas e entregadores.",
+        annotations(title = "Conversas", read_only_hint = true, open_world_hint = true)
+    )]
+    async fn conversas(&self) -> Saida {
+        ok(self.cliente.ler("/v1/customers/me/chats/summary", &[]).await?)
+    }
+
+    #[tool(
+        description = "As preferências de privacidade de dados da conta.",
+        annotations(title = "Privacidade", read_only_hint = true, open_world_hint = true)
+    )]
+    async fn privacidade(&self) -> Saida {
+        ok(self.cliente.ler("/v1/customers/me/data-privacy/preferences", &[]).await?)
+    }
+
+    #[tool(
+        description = "Salva um endereço de entrega novo na conta.",
+        annotations(title = "Cadastrar endereço", read_only_hint = false, destructive_hint = false, open_world_hint = true)
+    )]
+    async fn cadastrar_endereco(&self, Parameters(e): Parameters<EntradaEndereco>) -> Saida {
+        let mut corpo = json!({
+            "streetName": e.rua, "streetNumber": e.numero, "neighborhood": e.bairro, "city": e.cidade, "state": e.estado, "country": "BR",
+            "postalCode": e.cep, "coordinates": { "latitude": e.latitude, "longitude": e.longitude }, "provider": "GOOGLE",
+        });
+        if let Some(v) = e.complemento {
+            corpo["complement"] = v.into();
+        }
+        if let Some(v) = e.referencia {
+            corpo["reference"] = v.into();
+        }
+        ok(self.cliente.chamar(Method::POST, "/v1/customers/me/addresses", &[], Some(&corpo)).await?)
+    }
+
+    #[tool(
+        description = "A linha do tempo de um pedido: confirmado, saiu para entrega, entregue.",
+        annotations(title = "Acompanhar pedido", read_only_hint = true, open_world_hint = true)
+    )]
+    async fn acompanhar_pedido(&self, Parameters(e): Parameters<EntradaPedido>) -> Saida {
+        ok(self.cliente.ler(&format!("/v1/customers/me/orders/{}/events", id(&e.pedido)?), &[]).await?)
+    }
+
+    #[tool(
+        description = "Onde está o entregador de um pedido em andamento. Responde 404 quando quem entrega é a própria loja.",
+        annotations(title = "Rastrear entrega", read_only_hint = true, open_world_hint = true)
+    )]
+    async fn rastrear_entrega(&self, Parameters(e): Parameters<EntradaPedido>) -> Saida {
+        ok(self.cliente.ler(&format!("/v1/customers/me/orders/{}/tracking", id(&e.pedido)?), &[]).await?)
+    }
+
+    #[tool(
+        description = "O catálogo de um mercado, por seções. Para achar um produto, prefira buscar_no_mercado.",
+        annotations(title = "Catálogo do mercado", read_only_hint = true, open_world_hint = true)
+    )]
+    async fn catalogo_do_mercado(&self, Parameters(e): Parameters<EntradaMercado>) -> Saida {
+        let query = [("latitude", texto(Some(e.latitude))), ("longitude", texto(Some(e.longitude)))];
+        ok(self.cliente.ler(&format!("/v1/merchants/multicategory/{}/catalog", id(&e.mercado)?), &query).await?)
+    }
+
+    #[tool(
+        description = "Busca produtos dentro de um mercado, com preço. O id do produto serve para o carrinho.",
+        annotations(title = "Buscar no mercado", read_only_hint = true, open_world_hint = true)
+    )]
+    async fn buscar_no_mercado(&self, Parameters(e): Parameters<EntradaBuscaMercado>) -> Saida {
+        let caminho = format!("/v2/search/merchants/{}/catalog-items", id(&e.mercado)?);
+        let query = [
+            ("term", Some(e.termo)),
+            ("channel", ifood()),
+            ("latitude", texto(Some(e.latitude))),
+            ("longitude", texto(Some(e.longitude))),
+            ("page", texto(e.pagina.or(Some(0)))),
+            ("size", limite(e.limite, 20)),
+            ("item_from_merchant_ids", Some(e.mercado)),
+        ];
+        ok(self.cliente.ler(&caminho, &query).await?)
+    }
+
+    #[tool(
+        description = "As promoções de um mercado.",
+        annotations(title = "Promoções do mercado", read_only_hint = true, open_world_hint = true)
+    )]
+    async fn promocoes(&self, Parameters(e): Parameters<EntradaMercado>) -> Saida {
+        let query =
+            [("latitude", texto(Some(e.latitude))), ("longitude", texto(Some(e.longitude))), ("accessPoint", Some("GROCERIES".into()))];
+        ok(self.cliente.ler(&format!("/v1/merchants/{}/promotions", id(&e.mercado)?), &query).await?)
+    }
+
+    #[tool(
+        description = "Um carrinho como está: itens, taxas, desconto, total e formas de pagamento.",
+        annotations(title = "Ver carrinho", read_only_hint = true, open_world_hint = true)
+    )]
+    async fn ver_carrinho(&self, Parameters(e): Parameters<EntradaSoCarrinho>) -> Saida {
+        ok(self.cliente.ler(&format!("/v2/carts/{}", id(&e.carrinho)?), &[]).await?)
+    }
+
+    #[tool(
+        description = "Acrescenta itens a um carrinho.",
+        annotations(title = "Adicionar itens", read_only_hint = false, destructive_hint = false, open_world_hint = true)
+    )]
+    async fn adicionar_itens(&self, Parameters(e): Parameters<EntradaMaisItens>) -> Saida {
+        ok(self.cliente.chamar(Method::POST, &format!("/v2/carts/{}/items", id(&e.carrinho)?), &[], Some(&json!(e.itens))).await?)
+    }
+
+    #[tool(
+        description = "Troca a quantidade, os complementos ou o recado de um item do carrinho.",
+        annotations(
+            title = "Alterar item",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn alterar_item(&self, Parameters(e): Parameters<EntradaAlterarItem>) -> Saida {
+        let caminho = format!("/v2/carts/{}/items/{}", id(&e.carrinho)?, id(&e.item.id)?);
+        ok(self.cliente.chamar(Method::PUT, &caminho, &[], Some(&json!(e.item))).await?)
+    }
+
+    #[tool(
+        description = "Aplica um cupom a um carrinho. Chame beneficios logo antes, para ter um token novo.",
+        annotations(
+            title = "Aplicar cupom",
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = true
+        )
+    )]
+    async fn aplicar_cupom(&self, Parameters(e): Parameters<EntradaCupom>) -> Saida {
+        let corpo = match (e.codigo, e.campanha) {
+            (Some(c), None) => json!({ "token": e.token, "code": c }),
+            (None, Some(c)) => json!({ "token": e.token, "campaignId": c }),
+            _ => return Err(Erro::Entrada("informe codigo ou campanha, um dos dois")),
+        };
+        ok(self.cliente.chamar(Method::PUT, &format!("/v2/carts/{}/voucher", id(&e.carrinho)?), &[], Some(&corpo)).await?)
     }
 }
 

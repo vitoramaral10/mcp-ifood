@@ -2,8 +2,8 @@
 //! binário só chama [`rodar`]; a biblioteca existe para os testes de integração.
 //!
 //! Variáveis de ambiente, todas da sua própria sessão no iFood e opcionais (ver README):
-//! `IFOOD_ACCESS_TOKEN`, `IFOOD_ACCOUNT_ID`, `IFOOD_DEVICE_ID`, `IFOOD_SESSION_ID`,
-//! `IFOOD_CLIENT_KEY` e, só para o carrinho, `IFOOD_ACCESS_KEY` e `IFOOD_SECRET_KEY`.
+//! `IFOOD_ACCESS_TOKEN`, `IFOOD_ACCOUNT_ID`, `IFOOD_DEVICE_ID`, `IFOOD_SESSION_ID` e
+//! `IFOOD_CLIENT_KEY`.
 
 pub mod ifood;
 pub mod mcp;

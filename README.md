@@ -2,7 +2,8 @@
 
 Unofficial [MCP](https://modelcontextprotocol.io) server for a
 personal iFood account, over stdio. Not affiliated with iFood. It reads the
-account and the catalog and builds carts; it never places an order.
+account and the catalog, saves addresses and builds carts; it never places an
+order.
 
 ## Status
 
@@ -12,18 +13,23 @@ tool calls currently return an error saying so. The routes have only been
 tested against a mock.
 
 iFood's official API is for merchants and partners; there is no public one for
-customers. The routes used here come from
-[AriOliv/ifood-mcp](https://github.com/AriOliv/ifood-mcp) (MIT).
+customers. The routes come from the public projects credited below.
 
 ## Tools
 
 | Area | Tools |
 |---|---|
-| Account | `perfil`, `enderecos`, `contatos`, `identidades`, `fidelidade`, `formas_de_pagamento`, `beneficios` |
-| Orders | `pedidos`, `pedido`, `repetir_pedido` (reads the items of a past order) |
-| Discovery | `buscar`, `filtros`, `inicio`, `pagina`, `categorias` |
+| Account | `perfil`, `enderecos`, `contatos`, `identidades`, `privacidade`\*, `conversas`\*, `fidelidade`, `formas_de_pagamento`, `beneficios` |
+| Orders | `pedidos`, `pedido`, `acompanhar_pedido`, `rastrear_entrega`\*, `repetir_pedido` (reads the items of a past order) |
+| Discovery | `buscar`, `filtros`\*, `inicio`, `pagina`, `categorias` |
 | Restaurant | `restaurante`, `cardapio`, `item`, `itens_ja_pedidos`, `avaliacoes`, `pagamentos_do_restaurante` |
-| Cart (writes) | `criar_carrinho`, `definir_entrega`, `definir_pagamento` |
+| Grocery | `catalogo_do_mercado`\*, `buscar_no_mercado`\*, `promocoes`\* |
+| Cart | `ver_carrinho` |
+| Writes | `cadastrar_endereco`, `criar_carrinho`, `adicionar_itens`\*, `alterar_item`, `aplicar_cupom`, `definir_entrega`, `definir_pagamento` |
+
+`felipeadeildo/ifood-sdk` has these routes recorded or measured against iFood,
+except those marked \*, which are only described by one of the other projects. None has
+been confirmed from this server.
 
 Checkout is left out on purpose: it charges real money. Finish the order in the
 app or on the site.
@@ -58,9 +64,16 @@ is expected to refuse most calls without the token. Treat them as passwords.
 | `IFOOD_DEVICE_ID` | `x-ifood-device-id` |
 | `IFOOD_SESSION_ID` | `x-ifood-session-id` |
 | `IFOOD_CLIENT_KEY` | `x-client-application-key` |
-| `IFOOD_ACCESS_KEY`, `IFOOD_SECRET_KEY` | `access_key`, `secret_key`, on cart calls only |
 
 Logs go to stderr; set the level with `RUST_LOG`.
+
+## Credits
+
+Routes and request shapes were learned from
+[felipeadeildo/ifood-sdk](https://github.com/felipeadeildo/ifood-sdk) (MIT),
+[AriOliv/ifood-mcp](https://github.com/AriOliv/ifood-mcp) (MIT),
+[hudsonbrendon/ha-ifood](https://github.com/hudsonbrendon/ha-ifood) (MIT) and
+[mvanhorn/printing-press-library](https://github.com/mvanhorn/printing-press-library) (Apache-2.0).
 
 ## License
 
